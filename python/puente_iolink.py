@@ -155,7 +155,14 @@ def main():
                 print(f"[{time.strftime('%H:%M:%S')}] {SENSOR}: {lectura['temperatura']:6.1f} °C "
                       f"(dato {lectura['crudo']}) -> guardado")
             except urllib.error.HTTPError as e:
-                print(f"[{time.strftime('%H:%M:%S')}] El servidor rechazó el dato (HTTP {e.code}). ¿La clave es correcta?")
+                if e.code == 404:
+                    motivo = ("el servidor no conoce /api/iolink: está corriendo una versión vieja. "
+                              "Detenlo (Ctrl + C) y vuelve a arrancarlo con iniciar-servidor-mysql.bat")
+                elif e.code == 401:
+                    motivo = "la clave (--clave) no coincide con la del servidor"
+                else:
+                    motivo = "error del servidor; revisa su ventana"
+                print(f"[{time.strftime('%H:%M:%S')}] El servidor rechazó el dato (HTTP {e.code}): {motivo}.")
             except Exception as e:
                 print(f"[{time.strftime('%H:%M:%S')}] No se pudo contactar al servidor ({e}). ¿Está encendido?")
 
