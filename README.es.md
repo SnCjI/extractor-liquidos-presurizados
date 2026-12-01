@@ -232,7 +232,7 @@ En el orden en que se fueron logrando:
 
 **13. Control del PID desde la página.** El `kp`, `ki` y `kd` de cada zona se cambian desde la página web y se guardan en MySQL; el ESP32 los aplica al momento y avisa qué valores está usando.
 
-**14. Sección del sensor IO-Link.** Un intermediario en Python (`python/puente_iolink.py`) lee el sensor de temperatura IO-Link ifm TN2531 y lo manda al servidor; la pestaña Inicio lo muestra en vivo en su propia sección (valor, gráfica y descarga CSV), separada del control del ESP32.
+**14. Sección del sensor IO-Link.** Un intermediario en Python (`python/puente_iolink.py`) lee el sensor de presión IO-Link ifm PN7160 (0–600 bar) a través de LR DEVICE y lo manda al servidor (antes se usó de forma provisional un sensor de temperatura TN2531); la pestaña Inicio lo muestra en vivo en su propia sección (valor, gráfica y descarga CSV), separada del control del ESP32.
 
 ![Comparación entre el termómetro infrarrojo y la lectura del termopar](docs/img/comparacion-termometro.jpg)
 
@@ -300,7 +300,7 @@ hmi-dashboard/
 │   ├── simulador-esp32.js     ESP32 simulado para pruebas
 │   ├── crear_base_hmi.sql     script para crear la base desde Workbench
 │   └── *.bat                  accesos directos para Windows
-├── python/                    intermediario del sensor IO-Link (ifm TN2531), ver python/README.md
+├── python/                    intermediario del sensor IO-Link (ifm PN7160), ver python/README.md
 ├── public/                    la página web (HTML, CSS, JavaScript)
 └── respaldo-v1…v3/            versiones anteriores del proyecto
 ```

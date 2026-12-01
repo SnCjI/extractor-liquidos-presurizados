@@ -1,11 +1,12 @@
 """
-puente_iolink.py - Intermediario en Python entre el sensor IO-Link ifm TN2531
-y la página del extractor.
+puente_iolink.py - Intermediario en Python entre un sensor IO-Link ifm y la
+página del extractor. Sensor actual: transmisor de presión ifm PN7160.
+(Antes se usó de forma provisional el sensor de temperatura TN2531.)
 
 Qué hace, cada segundo:
-  1. Lee la temperatura del sensor (de la "fuente" que elijas).
-  2. La manda al servidor de la página (POST /api/iolink).
-  3. El servidor la guarda en MySQL y la página la muestra en la sección
+  1. Lee el valor del sensor (de la "fuente" que elijas) con su unidad (bar, °C...).
+  2. Lo manda al servidor de la página (POST /api/iolink).
+  3. El servidor lo guarda en MySQL y la página lo muestra en la sección
      "Sensor IO-Link" de la pestaña Inicio.
 
 Solo usa librerías que ya vienen con Python (no hay que instalar nada con pip).
@@ -15,22 +16,19 @@ FUENTES DISPONIBLES
             que debe estar instalado y abierto. LR DEVICE es una aplicación web
             local (http://localhost:45234/lrd/); este programa le hace las mismas
             peticiones que hace su propia pantalla ("Tablero de mandos").
+            LR DEVICE ya entrega el valor convertido y con su unidad, así que
+            sirve igual para el PN7160 (presión) que para el TN2531 (temperatura).
             Ojo: no es una interfaz oficial de ifm, una actualización de
             LR DEVICE podría cambiarla.
-  simulado  Inventa una temperatura realista. Sirve para probar la sección
-            de la página sin el sensor conectado.
-  iotcore   Lee el sensor a través de un maestro IO-Link ifm con puerto
-            Ethernet (familia AL13xx, "ifm IoT Core"), por su interfaz JSON.
+  simulado  Inventa una presión realista. Sirve para probar la sección de la
+            página sin el sensor conectado.
+  iotcore   Lee un TN2531 a través de un maestro IO-Link ifm con Ethernet
+            (familia AL13xx, "ifm IoT Core"). Solo sabe decodificar el TN2531.
 
 USO (en la carpeta python):
-  py puente_iolink.py --fuente lrdevice
+  py puente_iolink.py                       (LR DEVICE, sensor PN7160)
   py puente_iolink.py --fuente simulado
-  py puente_iolink.py --fuente iotcore --ip 192.168.0.250 --puerto 1
-
-  Opciones:
-    --servidor  URL del servidor de la página (por defecto http://localhost:3000)
-    --clave     device key del servidor (por defecto cambia-esta-clave)
-    --intervalo segundos entre lecturas (por defecto 1)
+  py puente_iolink.py --sensor TN2531       (si vuelven a conectar el TN2531)
 """
 
 import argparse
@@ -43,11 +41,9 @@ import time
 import urllib.error
 import urllib.request
 
-SENSOR = "TN2531"
-
 
 # --------------------------------------------------------------------------
-# Decodificar el dato de proceso del TN2531
+# Decodificar el dato de proceso del TN2531 (solo para la fuente iotcore)
 # --------------------------------------------------------------------------
 def decodificar_tn2531(hex_valor):
     """Convierte el dato de proceso del TN2531 (16 bits, en hexadecimal) en °C.
@@ -65,10 +61,10 @@ def decodificar_tn2531(hex_valor):
 
 
 # --------------------------------------------------------------------------
-# Fuentes de datos
+# Fuentes de datos. Cada una devuelve {valor, unidad, crudo, salida1, puerto}
 # --------------------------------------------------------------------------
 class FuenteSimulada:
-    """Temperatura inventada que sube y baja suavemente (para pruebas)."""
+    """Presión inventada que sube y baja suavemente (para pruebas)."""
 
     nombre = "simulado"
 
@@ -77,16 +73,12 @@ class FuenteSimulada:
 
     def leer(self):
         t = time.time() - self.inicio
-        temp = 45 + 15 * math.sin(t / 60) + random.uniform(-0.15, 0.15)
-        # Se arma el mismo dato crudo que mandaría el sensor real
-        crudo = (int(round(temp * 10)) << 2) & 0xFFFF
-        hex_valor = f"{crudo:04X}"
-        temperatura, salida1 = decodificar_tn2531(hex_valor)
-        return {"temperatura": temperatura, "crudo": hex_valor, "salida1": salida1, "puerto": None}
+        bar = 5 + 3 * math.sin(t / 60) + random.uniform(-0.05, 0.05)
+        return {"valor": round(bar, 2), "unidad": "bar", "crudo": None, "salida1": None, "puerto": None}
 
 
 class FuenteIotCore:
-    """Lee el TN2531 de un maestro IO-Link ifm con Ethernet (ifm IoT Core)."""
+    """Lee un TN2531 de un maestro IO-Link ifm con Ethernet (ifm IoT Core)."""
 
     nombre = "iotcore"
 
@@ -107,11 +99,11 @@ class FuenteIotCore:
             raise RuntimeError(f"el maestro respondió código {resp.get('code')}")
         hex_valor = resp["data"]["value"]
         temperatura, salida1 = decodificar_tn2531(hex_valor)
-        return {"temperatura": temperatura, "crudo": hex_valor, "salida1": salida1, "puerto": self.puerto}
+        return {"valor": temperatura, "unidad": "°C", "crudo": hex_valor, "salida1": salida1, "puerto": self.puerto}
 
 
 class FuenteLRDevice:
-    """Lee el TN2531 conectado al maestro USB (E30390) a través de LR DEVICE.
+    """Lee el sensor conectado al maestro USB (E30390) a través de LR DEVICE.
 
     La pantalla de LR DEVICE es una aplicación web (GWT) que habla con su
     servidor local con "GWT-RPC". Aquí se hacen las mismas llamadas:
@@ -131,7 +123,8 @@ class FuenteLRDevice:
     IBACKEND = "com.ifm.datalink.linerecorder.webapplication.shared.IBackend"
     MAX_EDAD_S = 15            # un dato más viejo que esto se considera "sin lectura"
 
-    def __init__(self, puerto_lr=45234, id_equipo="COM", idioma="es"):
+    def __init__(self, sensor, puerto_lr=45234, id_equipo="COM", idioma="es"):
+        self.sensor = sensor
         self.base = f"http://localhost:{puerto_lr}/lrd/linerecorder_webapplication/"
         self.id_equipo = id_equipo
         self.idioma = idioma
@@ -166,14 +159,17 @@ class FuenteLRDevice:
             with urllib.request.urlopen(pedido, timeout=4) as r:
                 texto = r.read().decode("utf-8")
         except urllib.error.URLError as e:
-            raise RuntimeError(f"LR DEVICE no responde en {self.base} ({e.reason if hasattr(e, 'reason') else e}). "
+            raise RuntimeError(f"LR DEVICE no responde en {self.base} ({getattr(e, 'reason', e)}). "
                                "¿Está abierto LR DEVICE?") from None
         return leer_respuesta_gwt(texto)
 
     def _conectar(self):
         resp = self._llamar("installDevicesConnected", [self.idioma, True])
-        if not any("TN2531" in str(x) for x in resp["cadenas"]):
-            print("  Aviso: LR DEVICE no reporta un TN2531 en el USB; se intenta leer de todos modos.")
+        nombres = [str(x) for x in resp["cadenas"]]
+        if not any(self.sensor in n for n in nombres):
+            vistos = [n for n in nombres if re.fullmatch(r"[A-Z]{2}\d{4}", n)]
+            extra = f" (LR DEVICE ve: {', '.join(vistos)})" if vistos else ""
+            print(f"  Aviso: LR DEVICE no reporta un {self.sensor} en el USB{extra}; se lee de todos modos.")
         self._llamar("setCurrentActiveDevices", [self.id_equipo])
         self.conectado = True
         print("  Conectado al sensor a través de LR DEVICE.")
@@ -186,19 +182,19 @@ class FuenteLRDevice:
             self.ultimo_keepalive = time.time()
         try:
             resp = self._llamar("getLastProcessDataOfCurrentDevice", [self.id_equipo])
-            temperatura, ts_ms = temperatura_de_respuesta(resp)
+            valor, unidad, ts_ms = valor_de_respuesta(resp)
         except Exception:
             # Si LR DEVICE desconectó el equipo (p. ej. alguien recargó su página),
             # se vuelve a conectar en la siguiente lectura.
             self.conectado = False
             raise
-        if temperatura is None:
+        if valor is None:
             self.conectado = False
             raise RuntimeError("LR DEVICE todavía no tiene lectura del sensor")
         if ts_ms and time.time() * 1000 - ts_ms > self.MAX_EDAD_S * 1000:
             self.conectado = False
             raise RuntimeError("el último dato de LR DEVICE es viejo (¿está conectado el sensor?)")
-        return {"temperatura": round(temperatura, 2), "crudo": None, "salida1": None, "puerto": None}
+        return {"valor": round(valor, 3), "unidad": unidad, "crudo": None, "salida1": None, "puerto": None}
 
 
 _B64_GWT = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$_"
@@ -224,30 +220,32 @@ def leer_respuesta_gwt(texto):
         raise RuntimeError("respuesta inesperada de LR DEVICE")
     cuerpo = texto[4:]
     cuerpo = re.sub(r"'([^'\\]*)'", r'"\1"', cuerpo)       # 'abc' -> "abc"
-    cuerpo = cuerpo.replace("\\x", "\\u00")                  # \x27 -> \u0027
+    cuerpo = cuerpo.replace("\\x", "\\u00")                  # \x27 -> '
     datos = json.loads(cuerpo)
     return {"fichas": datos[:-3], "cadenas": datos[-3]}
 
 
-def temperatura_de_respuesta(resp):
-    """Busca en la respuesta de getLastProcessDataOfCurrentDevice el valor en °C.
+def valor_de_respuesta(resp):
+    """Busca en la respuesta de getLastProcessDataOfCurrentDevice el valor medido.
 
     Cada dato viene así (en el orden del texto): unidad, fecha, tipo Date, x,
-    VALOR, tipo Double. Se toma el que tiene la unidad °C.
-    Devuelve (temperatura, fecha_en_ms) o (None, None).
+    VALOR, tipo Double. Las salidas de conmutación no traen unidad, así que se
+    toma el primer dato que sí la trae (bar, mbar, °C...).
+    Devuelve (valor, unidad, fecha_en_ms) o (None, None, None).
     """
     cad, fic = resp["cadenas"], resp["fichas"]
     try:
         i_double = cad.index("java.lang.Double/858496421") + 1
         i_fecha = cad.index("java.util.Date/3385151746") + 1
     except ValueError:
-        return None, None
-    unidades = [i + 1 for i, c in enumerate(cad) if c in ("°C", "\u00b0C")]
+        return None, None, None
+    # Las unidades son las cadenas que no son nombres de clases Java
+    unidades = {i + 1: c for i, c in enumerate(cad) if "/" not in c and not c.startswith("java.")}
     for p in range(len(fic) - 5):
         if (fic[p] in unidades and isinstance(fic[p + 1], str) and fic[p + 2] == i_fecha
                 and fic[p + 5] == i_double and isinstance(fic[p + 4], (int, float))):
-            return float(fic[p + 4]), _long_gwt(fic[p + 1])
-    return None, None
+            return float(fic[p + 4]), unidades[fic[p]], _long_gwt(fic[p + 1])
+    return None, None, None
 
 
 # --------------------------------------------------------------------------
@@ -264,27 +262,31 @@ def enviar_json(url, datos, timeout=3, cabeceras=None):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Intermediario Python: sensor IO-Link TN2531 -> página del extractor")
+    p = argparse.ArgumentParser(description="Intermediario Python: sensor IO-Link ifm -> página del extractor")
     p.add_argument("--fuente", choices=["lrdevice", "simulado", "iotcore"], default="lrdevice")
+    p.add_argument("--sensor", default="PN7160", help="Modelo del sensor conectado (por defecto PN7160)")
     p.add_argument("--lr-puerto", type=int, default=45234, help="Puerto local de LR DEVICE (fuente lrdevice)")
     p.add_argument("--ip", help="IP del maestro IO-Link con Ethernet (fuente iotcore)")
-    p.add_argument("--puerto", type=int, default=1, help="Puerto del maestro donde está el TN2531 (1 a 8)")
+    p.add_argument("--puerto", type=int, default=1, help="Puerto del maestro donde está el sensor (1 a 8)")
     p.add_argument("--servidor", default="http://localhost:3000")
     p.add_argument("--clave", default="cambia-esta-clave")
     p.add_argument("--intervalo", type=float, default=1.0)
     a = p.parse_args()
 
+    sensor = a.sensor.strip().upper()
     if a.fuente == "iotcore":
         if not a.ip:
             p.error("con --fuente iotcore hay que indicar --ip del maestro IO-Link")
+        if sensor != "TN2531":
+            p.error("la fuente iotcore solo sabe decodificar el TN2531 (usa --sensor TN2531)")
         fuente = FuenteIotCore(a.ip, a.puerto)
     elif a.fuente == "lrdevice":
-        fuente = FuenteLRDevice(a.lr_puerto)
+        fuente = FuenteLRDevice(sensor, a.lr_puerto)
     else:
         fuente = FuenteSimulada()
 
     url_servidor = a.servidor.rstrip("/") + "/api/iolink"
-    print(f"Intermediario IO-Link ({SENSOR}) - fuente: {fuente.nombre} - enviando a {url_servidor}")
+    print(f"Intermediario IO-Link ({sensor}) - fuente: {fuente.nombre} - enviando a {url_servidor}")
     print("Para detenerlo: Ctrl + C\n")
 
     while True:
@@ -296,11 +298,11 @@ def main():
             lectura = None
 
         if lectura is not None:
-            datos = {"sensor": SENSOR, "fuente": fuente.nombre, **lectura}
+            datos = {"sensor": sensor, "fuente": fuente.nombre, **lectura}
             try:
                 enviar_json(url_servidor, datos, cabeceras={"x-device-key": a.clave})
                 dato = f" (dato {lectura['crudo']})" if lectura.get("crudo") else ""
-                print(f"[{time.strftime('%H:%M:%S')}] {SENSOR}: {lectura['temperatura']:6.1f} °C{dato} -> guardado")
+                print(f"[{time.strftime('%H:%M:%S')}] {sensor}: {lectura['valor']:8.2f} {lectura['unidad']}{dato} -> guardado")
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     motivo = ("el servidor no conoce /api/iolink: está corriendo una versión vieja. "
