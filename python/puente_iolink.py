@@ -122,6 +122,7 @@ class FuenteLRDevice:
     POLITICA_IBACKEND = "08C07BEFB8B8A194E94231034C97679A"
     IBACKEND = "com.ifm.datalink.linerecorder.webapplication.shared.IBackend"
     MAX_EDAD_S = 15            # un dato más viejo que esto se considera "sin lectura"
+    ESPERA_S = 10              # tras conectar, LR DEVICE tarda unos segundos en tener datos
 
     def __init__(self, sensor, puerto_lr=45234, id_equipo="COM", idioma="es"):
         self.sensor = sensor
@@ -129,6 +130,7 @@ class FuenteLRDevice:
         self.id_equipo = id_equipo
         self.idioma = idioma
         self.conectado = False
+        self.conectado_desde = 0.0
         self.ultimo_keepalive = 0.0
 
     # ---- GWT-RPC ----
@@ -172,7 +174,15 @@ class FuenteLRDevice:
             print(f"  Aviso: LR DEVICE no reporta un {self.sensor} en el USB{extra}; se lee de todos modos.")
         self._llamar("setCurrentActiveDevices", [self.id_equipo])
         self.conectado = True
-        print("  Conectado al sensor a través de LR DEVICE.")
+        self.conectado_desde = time.time()
+        print("  Conectado al sensor a través de LR DEVICE (esperando su primer dato...).")
+
+    def _reconectar_si_tarda(self, motivo):
+        """Solo vuelve a conectar si ya pasó la espera; si no, se sigue esperando
+        (reconectar cada segundo reiniciaría la lectura y nunca llegaría el dato)."""
+        if time.time() - self.conectado_desde > self.ESPERA_S:
+            self.conectado = False
+        raise RuntimeError(motivo)
 
     def leer(self):
         if not self.conectado:
@@ -183,19 +193,18 @@ class FuenteLRDevice:
         try:
             resp = self._llamar("getLastProcessDataOfCurrentDevice", [self.id_equipo])
             valor, unidad, ts_ms = valor_de_respuesta(resp)
-        except Exception:
+        except Exception as e:
             # Si LR DEVICE desconectó el equipo (p. ej. alguien recargó su página),
-            # se vuelve a conectar en la siguiente lectura.
-            self.conectado = False
-            raise
+            # se vuelve a conectar (después de la espera).
+            self._reconectar_si_tarda(str(e))
         if valor is None:
-            self.conectado = False
-            raise RuntimeError("LR DEVICE todavía no tiene lectura del sensor")
+            self._reconectar_si_tarda("LR DEVICE todavía no tiene lectura del sensor")
         if ts_ms and time.time() * 1000 - ts_ms > self.MAX_EDAD_S * 1000:
-            self.conectado = False
-            raise RuntimeError("el último dato de LR DEVICE es viejo (¿está conectado el sensor?)")
+            self._reconectar_si_tarda("el último dato de LR DEVICE es viejo (¿está conectado el sensor?)")
         return {"valor": round(valor, 3), "unidad": unidad, "crudo": None, "salida1": None, "puerto": None}
 
+
+UNIDADES_CONOCIDAS = {"bar", "mbar", "psi", "MPa", "kPa", "Pa", "inHg", "°C", "°F", "K", "%"}
 
 _B64_GWT = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$_"
 
@@ -229,8 +238,9 @@ def valor_de_respuesta(resp):
     """Busca en la respuesta de getLastProcessDataOfCurrentDevice el valor medido.
 
     Cada dato viene así (en el orden del texto): unidad, fecha, tipo Date, x,
-    VALOR, tipo Double. Las salidas de conmutación no traen unidad, así que se
-    toma el primer dato que sí la trae (bar, mbar, °C...).
+    VALOR, tipo Double. Las salidas de conmutación vienen con unidad vacía (""),
+    así que se toma el dato que trae una unidad (bar, psi, °C...), dando
+    preferencia a las unidades conocidas.
     Devuelve (valor, unidad, fecha_en_ms) o (None, None, None).
     """
     cad, fic = resp["cadenas"], resp["fichas"]
@@ -240,12 +250,16 @@ def valor_de_respuesta(resp):
     except ValueError:
         return None, None, None
     # Las unidades son las cadenas que no son nombres de clases Java
-    unidades = {i + 1: c for i, c in enumerate(cad) if "/" not in c and not c.startswith("java.")}
+    unidades = {i + 1: c for i, c in enumerate(cad) if "/" not in c and not c.startswith("java.") and c.strip()}
+    encontrados = []
     for p in range(len(fic) - 5):
         if (fic[p] in unidades and isinstance(fic[p + 1], str) and fic[p + 2] == i_fecha
                 and fic[p + 5] == i_double and isinstance(fic[p + 4], (int, float))):
-            return float(fic[p + 4]), unidades[fic[p]], _long_gwt(fic[p + 1])
-    return None, None, None
+            encontrados.append((float(fic[p + 4]), unidades[fic[p]], _long_gwt(fic[p + 1])))
+    if not encontrados:
+        return None, None, None
+    conocidas = [e for e in encontrados if e[1] in UNIDADES_CONOCIDAS]
+    return (conocidas or encontrados)[0]
 
 
 # --------------------------------------------------------------------------
