@@ -3,7 +3,7 @@
 // pero SIEMPRE pide los datos en vivo (/api/...) directo a la red, nunca
 // desde caché, para no mostrar lecturas viejas.
 
-const CACHE_NAME = 'hmi-extractor-v7';
+const CACHE_NAME = 'hmi-extractor-v8';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -15,6 +15,8 @@ const STATIC_ASSETS = [
   '/vendor/qrcode.js',
   '/vendor/chart.umd.js',
   '/js/app.js',
+  '/js/sensor-iolink.js',
+  '/css/sensor-iolink.css',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

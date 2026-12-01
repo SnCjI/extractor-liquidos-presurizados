@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/css/styles.css">
 <link rel="stylesheet" href="/css/extractor.css">
+<link rel="stylesheet" href="/css/sensor-iolink.css">
 <script src="/vendor/chart.umd.js"></script>
 </head>
 <body>
@@ -239,6 +240,9 @@
               </dl>
             </section>
           </div>
+          <!-- Sensor IO-Link ifm TN2531 (datos desde el intermediario en Python).
+               Su contenido lo arma js/sensor-iolink.js -->
+          <section class="iol-seccion" id="seccionIolink" aria-label="Sensor IO-Link TN2531"></section>
         </section>
 
         <!-- =====================================================================
@@ -389,5 +393,6 @@
 
 <script src="/vendor/qrcode.js"></script>
 <script src="/js/app.js"></script>
+<script src="/js/sensor-iolink.js"></script>
 </body>
 </html>

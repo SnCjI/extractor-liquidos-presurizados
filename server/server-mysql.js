@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const mysql = require('mysql2/promise');
 const { DB_NAME, crearBaseYTablas, PID_DEFECTO } = require('./esquema-mysql');
+const sensorIolink = require('./rutas-sensor-iolink');
 
 function leerConfigGuardada() {
   let guardada = {};
@@ -74,6 +75,7 @@ let pool; // conexión a MySQL (se crea en iniciarBaseDeDatos)
 async function iniciarBaseDeDatos() {
   await crearBaseYTablas(DB_CONFIG);
   pool = mysql.createPool({ ...DB_CONFIG, database: DB_NAME, connectionLimit: 10 });
+  await sensorIolink.crearTabla(pool);   // sección "Sensor IO-Link" (TN2531)
 }
 
 // Atajo: ejecuta una consulta y devuelve solo las filas.
@@ -467,6 +469,10 @@ function direccionesDeRed() {
   }
   return lista;
 }
+
+// ---------- Sección "Sensor IO-Link" (TN2531, datos desde Python) ----------
+// Todo su código está en rutas-sensor-iolink.js
+sensorIolink.montar(app, { obtenerPool: () => pool, deviceKey: DEVICE_KEY, fechaHoraLocal, inicioDiaLocal });
 
 // ---------- Arranque ----------
 iniciarBaseDeDatos()

@@ -234,6 +234,8 @@ In the order they were achieved:
 
 **13. PID control from the page.** The `kp`, `ki` and `kd` of each zone are changed from the web page and stored in MySQL; the ESP32 applies them on the fly and reports back which values it is using.
 
+**14. IO-Link sensor section.** A Python intermediary (`python/puente_iolink.py`) reads the ifm TN2531 IO-Link temperature sensor and sends it to the server; the Home tab shows it live in its own section (value, chart, CSV download), separate from the ESP32 control.
+
 ![Comparison between the infrared thermometer and the thermocouple reading](docs/img/comparacion-termometro.jpg)
 
 ---
@@ -300,6 +302,7 @@ hmi-dashboard/
 │   ├── simulador-esp32.js     simulated ESP32 for testing
 │   ├── crear_base_hmi.sql     script to create the database from Workbench
 │   └── *.bat                  Windows shortcuts
+├── python/                    IO-Link sensor intermediary (ifm TN2531), see python/README.md
 ├── public/                    the web page (HTML, CSS, JavaScript)
 └── respaldo-v1…v3/            earlier versions of the project
 ```

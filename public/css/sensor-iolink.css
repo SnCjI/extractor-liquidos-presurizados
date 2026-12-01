@@ -1,0 +1,35 @@
+/* sensor-iolink.css — Sección "Sensor IO-Link" (TN2531) de la pestaña Inicio.
+   Archivo propio para no tocar los estilos del resto del panel. */
+.iol-seccion{ padding: 0 16px 14px; }
+.iol-card{
+  background: linear-gradient(180deg, var(--card-bg), var(--card-bg-2));
+  border: 1px solid rgba(255,255,255,0.07);
+  border-left: 3px solid #6b9bd1;
+  border-radius: 8px;
+  padding: 12px 14px;
+  color: var(--text-1);
+}
+.iol-head{ display:flex; align-items:center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.iol-head h2{ margin:0; font-size: 14px; font-weight: 700; }
+.iol-head h2 small{ font-weight: 500; color: var(--text-3); font-size: 11.5px; margin-left: 4px; }
+.iol-body{ display:grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; align-items: stretch; }
+.iol-temp{ font-family: var(--mono); font-size: 44px; font-weight: 700; color: #9cc3ec; line-height: 1; font-variant-numeric: tabular-nums; }
+.iol-unidad{ font-family: var(--mono); font-size: 14px; color: var(--text-3); margin-left: 4px; }
+.iol-datos{ display:grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 12px 0 0; font-size: 12px; }
+.iol-datos dt{ color: var(--text-3); font-family: var(--mono); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; align-self: center; }
+.iol-datos dd{ margin:0; font-family: var(--mono); color: var(--text-1); overflow:hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iol-grafica{ display:flex; flex-direction: column; gap: 8px; min-width: 0; }
+.iol-barra{ display:flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.iol-barra .seg{ width: auto; }
+.iol-canvas{ position: relative; height: 170px; }
+.iol-vacio{ position:absolute; inset: 0; display:flex; align-items:center; justify-content:center; margin:0;
+  font-size: 12.5px; color: var(--text-3); text-align:center; padding: 0 12px; }
+.iol-vacio[hidden]{ display:none; }
+@media (max-width: 700px){
+  .iol-seccion{ padding: 0 10px 12px; }
+  .iol-body{ grid-template-columns: 1fr; }
+  .iol-head{ align-items: flex-start; }
+  .iol-head h2 small{ display:block; margin: 2px 0 0; }
+}
+.iol-head .conn-pill{ flex-shrink: 0; white-space: nowrap; }
+.iol-barra .seg-btn{ white-space: nowrap; }
